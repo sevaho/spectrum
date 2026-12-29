@@ -25,6 +25,8 @@ func main() {
 		Level: logLevel,
 	})))
 	archive.DataDir = cfg.DATA_DIR
+	archive.ReplayDomain = cfg.REPLAY_DOMAIN
+	archive.ReplayScheme = cfg.REPLAY_SCHEME
 
 	// parse arguments (flags)
 	var (

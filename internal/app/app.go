@@ -11,12 +11,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sevaho/spectrum/internal/archive"
 	"github.com/sevaho/spectrum/internal/handlers"
 	"github.com/sevaho/spectrum/internal/jobs"
 )
 
-// NewApp routes <slug>.localhost (and the iframe hosts below it) to the replay of that saved
-// site; everything else is the board, the compare view and the API.
+// NewApp routes <slug>.<ReplayDomain> (and the iframe hosts below it) to the replay of that
+// saved site; everything else is the board, the compare view and the API. <slug>.localhost
+// always replays too: the check after a save drives Chromium against it inside this process.
 func NewApp(queue *jobs.Queue) http.Handler {
 	mux := http.NewServeMux()
 
@@ -35,7 +37,7 @@ func NewApp(queue *jobs.Queue) http.Handler {
 	replay := handlers.HandleReplay()
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := strings.Cut(r.Host, ":")
-		if strings.HasSuffix(host, ".localhost") {
+		if strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, "."+archive.ReplayDomain) {
 			replay(w, r)
 			return
 		}

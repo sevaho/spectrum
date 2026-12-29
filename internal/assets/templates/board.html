@@ -289,7 +289,7 @@ async function main() {
 		onChange,
 		validateEmbeddable: true,
 		// Excalidraw sandboxes unknown hosts without allow-same-origin, which blocks SRI stylesheets,
-		// storage and the replay worker. Sites already run on their own <slug>.localhost origin.
+		// storage and the replay worker. Sites already run on their own <slug>.<REPLAY_DOMAIN> origin.
 		// Excalidraw keeps off-screen embeds mounted (display: none), so a live iframe per
 		// site would load every site at once. Only cards on screen while zoomed in go live.
 		renderEmbeddable: (el, appState) => live(el, appState)

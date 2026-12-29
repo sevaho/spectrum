@@ -11,6 +11,13 @@ import (
 // DataDir holds sites/, blobs/ and board.json.
 var DataDir = "data"
 
+// Each saved site replays on its own origin, <slug>.<ReplayDomain>, so its JS can use
+// root-relative URLs and a service worker as if it were live.
+var (
+	ReplayDomain = "localhost"
+	ReplayScheme = "http"
+)
+
 type Site struct {
 	Slug    string   `json:"slug"`
 	URL     string   `json:"url"`

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sevaho/spectrum/internal/archive"
@@ -50,7 +51,8 @@ const replayBootstrap = `<script>(() => {
 	// Cross-site iframes (YouTube, forms, maps) navigate to another origin, which the worker
 	// can't intercept; point recorded ones at their archive origin under this site.
 	const frameHosts = __FRAME_HOSTS__;
-	const archive = location.hostname.split(".").slice(-2).join(".");
+	const domain = __DOMAIN__;
+	const archive = location.hostname.slice(0, -domain.length - 1).split(".").pop() + "." + domain;
 	const frameURL = (src) => {
 		try {
 			const u = new URL(src, location.href);
@@ -58,7 +60,7 @@ const replayBootstrap = `<script>(() => {
 			const parent = (h) => h.split(".").slice(-2).join(".");
 			const host = frameHosts.includes(u.host) ? u.host : frameHosts.find((h) => parent(h) === parent(u.host) && h.split(".").length === u.host.split(".").length);
 			const label = (host || "").replaceAll(".", "--");
-			if (host && label.length <= 63) return location.protocol + "//" + label + "." + archive + ":" + location.port + u.pathname + u.search + u.hash;
+			if (host && label.length <= 63) return location.protocol + "//" + label + "." + archive + (location.port ? ":" + location.port : "") + u.pathname + u.search + u.hash;
 		} catch {}
 		return src;
 	};
@@ -144,15 +146,19 @@ func lookup(manifest map[string]archive.Recorded, target url.URL, wantHTML bool)
 	return archive.Recorded{}, false
 }
 
-// HandleReplay answers requests on a site's own origin (<slug>.localhost), and on the origin
-// of each recorded cross-site iframe host below it (www--youtube--com.<slug>.localhost), from
+// HandleReplay answers requests on a site's own origin (<slug>.<ReplayDomain>), and on the origin
+// of each recorded cross-site iframe host below it (www--youtube--com.<slug>.<ReplayDomain>), from
 // the recording, so the site's JS can use root-relative URLs as if it were live. Recorded
 // bytes are served untouched (rewriting breaks length-prefixed payloads like Next.js RSC);
 // only HTML gets the bootstrap.
 func HandleReplay() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := strings.Cut(r.Host, ":")
-		sub := strings.TrimSuffix(host, ".localhost")
+		domain := "localhost"
+		if strings.HasSuffix(host, "."+archive.ReplayDomain) {
+			domain = archive.ReplayDomain
+		}
+		sub := strings.TrimSuffix(host, "."+domain)
 		frame, slug, isFrame := strings.Cut(sub, ".")
 		if !isFrame {
 			slug, frame = sub, ""
@@ -274,7 +280,7 @@ func HandleReplay() http.HandlerFunc {
 			}
 			hostsJSON, _ := json.Marshal(hosts)
 			framesJSON, _ := json.Marshal(slices.Sorted(maps.Keys(frameHosts)))
-			bootstrap := []byte(strings.NewReplacer("__HOSTS__", string(hostsJSON), "__FRAME_HOSTS__", string(framesJSON), "__HIDE_CONSENT__", archive.HideConsentJS).Replace(replayBootstrap))
+			bootstrap := []byte(strings.NewReplacer("__HOSTS__", string(hostsJSON), "__FRAME_HOSTS__", string(framesJSON), "__HIDE_CONSENT__", archive.HideConsentJS, "__DOMAIN__", strconv.Quote(domain)).Replace(replayBootstrap))
 			if loc := headTag.FindIndex(body); loc != nil {
 				body = slices.Concat(body[:loc[1]], bootstrap, body[loc[1]:])
 			} else {

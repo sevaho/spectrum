@@ -291,7 +291,7 @@ func Save(browser context.Context, rawURL string, maxPages int) (site Site, err 
 	}
 
 	slug := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(u.Host+u.Path), "-"), "-")
-	// The slug becomes a hostname label (<slug>.localhost), which DNS caps at 63 characters.
+	// The slug becomes a hostname label (<slug>.<ReplayDomain>), which DNS caps at 63 characters.
 	if len(slug) > 48 {
 		h := fnv.New32a()
 		h.Write([]byte(slug))

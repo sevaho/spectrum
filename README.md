@@ -26,6 +26,8 @@ Environment variables (see `internal/config/config.go`):
 | Variable            | Default | Description                              |
 | ------------------- | ------- | ---------------------------------------- |
 | `DATA_DIR`          | `data`  | Where sites, board and blobs are stored  |
+| `REPLAY_DOMAIN`     | `localhost` | Sites replay on `<slug>.<REPLAY_DOMAIN>`; needs wildcard DNS and TLS when hosted |
+| `REPLAY_SCHEME`     | `http`  | `https` when served behind TLS           |
 | `CHROME_PATH`       |         | Chromium binary; empty searches `PATH`   |
 | `CHROME_NO_SANDBOX` | `false` | Disable Chrome sandbox (containers)      |
 | `SAVE_PAGES`        | `40`    | Pages crawled per site saved from board  |

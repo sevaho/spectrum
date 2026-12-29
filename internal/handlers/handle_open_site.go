@@ -27,6 +27,6 @@ func HandleOpenSite() http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		http.Redirect(w, r, "http://"+s.Slug+".localhost"+port+s.Path, http.StatusFound)
+		http.Redirect(w, r, archive.ReplayScheme+"://"+s.Slug+"."+archive.ReplayDomain+port+s.Path, http.StatusFound)
 	}
 }
