@@ -1,0 +1,7 @@
+# The crawler drives Chromium, so the base is chromedp's headless-shell instead of distroless.
+defaultBaseImage: chromedp/headless-shell:158.0.8127.18
+defaultEnv:
+  - CGO_ENABLED=0
+defaultLdflags:
+  - -s -w
+  - -extldflags "-static"

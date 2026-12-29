@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Spectrum Compare</title>
+	<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+	<style>
+		body { margin: 0; font: 14px system-ui; display: flex; flex-direction: column; height: 100vh; }
+		nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid #ddd; max-height: 25vh; overflow-y: auto; }
+		nav form { display: contents; }
+		nav a { font-weight: 600; margin-right: 1rem; }
+		#grid { flex: 1; display: flex; overflow-x: auto; }
+		#grid section { flex: 1 0 400px; display: flex; flex-direction: column; border-right: 1px solid #ddd; }
+		#grid header { padding: .4rem .75rem; background: #f5f5f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		/* Every site renders at a 1920px (1080p) viewport, scaled down to the column. */
+		#grid .frame { flex: 1; position: relative; overflow: hidden; }
+		#grid iframe { position: absolute; inset: 0 auto auto 0; width: 1920px; height: calc(100% / var(--s, 1)); border: 0; transform: scale(var(--s, 1)); transform-origin: 0 0; }
+		.empty { padding: 2rem; color: #888; }
+	</style>
+</head>
+<body>
+<nav>
+	<a href="/">← Board</a>
+	<input type="search" placeholder="Filter sites…" aria-label="Filter sites"
+		oninput="for (const l of document.querySelectorAll('nav label')) l.hidden = !l.textContent.toLowerCase().includes(this.value.toLowerCase())">
+	<form hx-get="/compare" hx-trigger="change" hx-target="#grid" hx-select="#grid" hx-swap="outerHTML" hx-push-url="true">
+		{{range .Sites}}
+		<label><input type="checkbox" name="s" value="{{.Slug}}" {{if index $.Picked .Slug}}checked{{end}}> {{.Title}}</label>
+		{{end}}
+	</form>
+</nav>
+<div id="grid">
+	{{range .Selected}}
+	<section>
+		<header><a href="/s/{{.Slug}}" target="_blank">{{.Title}}</a> · {{.URL}}</header>
+		<div class="frame"><iframe src="/s/{{.Slug}}" loading="lazy"></iframe></div>
+	</section>
+	{{else}}
+	<p class="empty">Tick some sites to compare them side by side.</p>
+	{{end}}
+</div>
+<script>
+const fit = () => document.querySelectorAll("#grid .frame").forEach((f) => f.style.setProperty("--s", f.clientWidth / 1920));
+new ResizeObserver(fit).observe(document.documentElement);
+document.body.addEventListener("htmx:afterSettle", fit);
+fit();
+</script>
+</body>
+</html>

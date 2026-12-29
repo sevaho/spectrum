@@ -1,0 +1,20 @@
+# Secrets and local env
+.env
+.env.*
+.envrc
+.direnv/
+
+# Build output
+/spectrum
+tmp/
+*.test
+*.out
+
+# Saved sites, board and blobs (local, large, third-party content)
+data/
+
+# Local tooling
+.claude/
+.idea/
+.vscode/
+.DS_Store

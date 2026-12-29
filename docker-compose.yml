@@ -1,0 +1,25 @@
+services:
+
+  spectrum:
+    # Built with ko: make image
+    image: ko.local/spectrum:latest
+    command: --serve --port 8080
+    user: "1000:1000"
+    environment:
+      - DATA_DIR=/data
+      - CHROME_PATH=/headless-shell/headless-shell
+      # Chrome's sandbox needs user namespaces a default container doesn't grant; the container is the sandbox.
+      - CHROME_NO_SANDBOX=true
+      - HOME=/tmp
+    ports:
+      - 8080:8080
+    volumes:
+      # Sites, the board and the dedupe blobs; one filesystem so blobs can be hard links.
+      - ./data:/data
+    restart: unless-stopped
+    networks:
+      - spectrum
+
+networks:
+  spectrum:
+    name: spectrum

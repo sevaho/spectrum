@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Spectrum</title>
+	<style>
+		html, body, #app { margin: 0; height: 100%; }
+		#panel { position: fixed; top: 16px; left: 68px; z-index: 10; display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; font: 13px system-ui; }
+		#panel form { display: flex; gap: .3rem; }
+		#panel input { width: 260px; padding: .5rem .7rem; border: 1px solid #ddd; border-radius: .5rem; background: #fff; font: inherit; }
+		#panel button { padding: .5rem .8rem; border: 0; border-radius: .5rem; background: #6965db; color: #fff; font: 600 13px system-ui; cursor: pointer; }
+		#panel span:empty, #jobs:empty { display: none; }
+		#panel span, #jobs li { color: #555; background: #fffd; padding: .2rem .4rem; border-radius: .3rem; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		#jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+		#jobs .failed { color: #b42318; }
+		#saved { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 10; }
+		.compare-link { padding: .5rem .9rem; border-radius: .5rem; background: #6965db; color: #fff !important; font: 600 14px system-ui; text-decoration: none; }
+	</style>
+	<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+	<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+	<script src="https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<div id="panel">
+	<form id="search"><input type="search" placeholder="Search sites, tech, page text…" aria-label="Search sites"></form>
+	<span id="found" role="status"></span>
+	<form id="add"><input name="url" inputmode="url" placeholder="Add a website, e.g. example.com" aria-label="Website to save" required><button>Save</button></form>
+	<ul id="jobs" aria-live="polite"></ul>
+	<span id="saved" role="status"></span>
+</div>
+<script>
+const { Excalidraw, convertToExcalidrawElements } = ExcalidrawLib;
+const h = React.createElement;
+// Cards are half of 1080p on the canvas; inside, each site still renders at a 1920x1080
+// viewport, scaled down, so layouts are desktop 1080p and the whole grid fits on screen.
+const COLS = 10, W = 960, H = 540, SCALE = W / 1920, GAP_X = 1040, GAP_Y = 640;
+
+function live(el, { zoom, scrollX, scrollY, width, height }) {
+	if (zoom.value < 0.6) return false;
+	const left = -scrollX, top = -scrollY;
+	const right = left + width / zoom.value, bottom = top + height / zoom.value;
+	return el.x < right && el.x + el.width > left && el.y < bottom && el.y + el.height > top;
+}
+
+// Enter jumps to the best match (title, URL, tech or page text); Enter again goes to the next.
+function search(api) {
+	const form = document.getElementById("search");
+	const input = form.querySelector("input"), status = document.getElementById("found");
+	let results = [], at = -1, query = "";
+	form.onsubmit = async (e) => {
+		e.preventDefault();
+		const q = input.value.trim();
+		if (!q) return;
+		if (q !== query) {
+			results = await fetch("/api/search?q=" + encodeURIComponent(q)).then((r) => r.json());
+			query = q;
+			at = -1;
+		}
+		if (!results.length) {
+			status.textContent = "no matches";
+			return;
+		}
+		at = (at + 1) % results.length;
+		const hit = results[at];
+		status.textContent = `${at + 1}/${results.length} · ${hit.title}${hit.tech?.length ? " · " + hit.tech.join(", ") : ""}`;
+		status.title = hit.snippet || "";
+		const card = api.getSceneElements().filter((el) => el.customData?.slug === hit.slug);
+		if (card.length) api.scrollToContent(card, { fitToContent: true, animate: true });
+	};
+}
+
+// A card is a title label plus an embeddable that renders the live site.
+function cards(sites) {
+	const labels = convertToExcalidrawElements(sites.map((s) => ({
+		type: "text", x: s.x, y: s.y - 32, text: s.title, fontSize: 20,
+		groupIds: [`site-${s.slug}`], customData: { slug: s.slug },
+	})));
+	// The skeleton API has no embeddable support, so build a rectangle and turn it into a live iframe.
+	const embeds = convertToExcalidrawElements(sites.map((s) => ({
+		type: "rectangle", x: s.x, y: s.y, width: W, height: H, groupIds: [`site-${s.slug}`],
+	}))).map((el, i) => ({
+		...el, type: "embeddable", validated: true, link: `${location.origin}/s/${sites[i].slug}`, customData: { slug: sites[i].slug },
+	}));
+	return [...labels, ...embeds];
+}
+
+// Saves run on the server; finished ones are dropped onto the middle of the screen.
+function addSites(api) {
+	const form = document.getElementById("add"), list = document.getElementById("jobs");
+	const watching = new Set();
+	let polling = false;
+
+	const place = async (slug) => {
+		if (api.getSceneElements().some((el) => el.customData?.slug === slug)) {
+			api.scrollToContent(api.getSceneElements().filter((el) => el.customData?.slug === slug), { fitToContent: true, animate: true });
+			return;
+		}
+		const site = (await fetch("/api/sites").then((r) => r.json())).find((s) => s.slug === slug);
+		if (!site) return;
+		const { scrollX, scrollY, zoom, width, height } = api.getAppState();
+		const added = cards([{ ...site, x: -scrollX + width / zoom.value / 2 - W / 2, y: -scrollY + height / zoom.value / 2 - H / 2 }]);
+		api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...added] });
+		api.scrollToContent(added, { fitToContent: true, animate: true });
+	};
+
+	// Failed saves stay listed until clicked away.
+	const failed = new Map();
+	const poll = async () => {
+		const jobs = await fetch("/api/jobs").then((r) => r.json()).catch(() => []);
+		for (const job of jobs) {
+			if (["queued", "saving", "checking"].includes(job.status)) watching.add(job.id);
+			else if (watching.delete(job.id)) job.status === "done" ? place(job.slug) : failed.set(job.id, job);
+		}
+		list.replaceChildren(...[...jobs.filter((j) => watching.has(j.id)), ...failed.values()].map((j) => {
+			const li = document.createElement("li");
+			li.textContent = li.title = j.status === "failed" ? `✕ ${j.url} · ${j.error}` : `${j.status}… ${j.url}`;
+			if (j.status === "failed") {
+				li.className = "failed";
+				li.onclick = () => { failed.delete(j.id); li.remove(); };
+			}
+			return li;
+		}));
+		polling = watching.size > 0;
+		if (polling) setTimeout(poll, 2000);
+	};
+
+	form.onsubmit = async (e) => {
+		e.preventDefault();
+		const q = input.value.trim();
+		if (!q) return;
+		if (q !== query) {
+			results = await fetch("/api/search?q=" + encodeURIComponent(q)).then((r) => r.json());
+			query = q;
+			at = -1;
+		}
+		if (!results.length) {
+			status.textContent = "no matches";
+			return;
+		}
+		at = (at + 1) % results.length;
+		const hit = results[at];
+		status.textContent = `${at + 1}/${results.length} · ${hit.title}${hit.tech?.length ? " · " + hit.tech.join(", ") : ""}`;
+		status.title = hit.snippet || "";
+		const card = api.getSceneElements().filter((el) => el.customData?.slug === hit.slug);
+		if (card.length) api.scrollToContent(card, { fitToContent: true, animate: true });
+	};
+}
+
+// A card is a title label plus an embeddable that renders the live site.
+function cards(sites) {
+	const labels = convertToExcalidrawElements(sites.map((s) => ({
+		type: "text", x: s.x, y: s.y - 32, text: s.title, fontSize: 20,
+		groupIds: [`site-${s.slug}`], customData: { slug: s.slug },
+	})));
+	// The skeleton API has no embeddable support, so build a rectangle and turn it into a live iframe.
+	const embeds = convertToExcalidrawElements(sites.map((s) => ({
+		type: "rectangle", x: s.x, y: s.y, width: W, height: H, groupIds: [`site-${s.slug}`],
+	}))).map((el, i) => ({
+		...el, type: "embeddable", validated: true, link: `${location.origin}/s/${sites[i].slug}`, customData: { slug: sites[i].slug },
+	}));
+	return [...labels, ...embeds];
+}
+
+// Saves run on the server; finished ones are dropped onto the middle of the screen.
+function addSites(api) {
+	const form = document.getElementById("add"), list = document.getElementById("jobs");
+	const watching = new Set();
+	let polling = false;
+
+	const place = async (slug) => {
+		if (api.getSceneElements().some((el) => el.customData?.slug === slug)) {
+			api.scrollToContent(api.getSceneElements().filter((el) => el.customData?.slug === slug), { fitToContent: true, animate: true });
+			return;
+		}
+		const site = (await fetch("/api/sites").then((r) => r.json())).find((s) => s.slug === slug);
+		if (!site) return;
+		const { scrollX, scrollY, zoom, width, height } = api.getAppState();
+		const added = cards([{ ...site, x: -scrollX + width / zoom.value / 2 - W / 2, y: -scrollY + height / zoom.value / 2 - H / 2 }]);
+		api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...added] });
+		api.scrollToContent(added, { fitToContent: true, animate: true });
+	};
+
+	const poll = async () => {
+		const jobs = await fetch("/api/jobs").then((r) => r.json()).catch(() => []);
+		for (const job of jobs) {
+			if (job.status === "queued" || job.status === "saving" || job.status === "checking") watching.add(job.id);
+			else if (job.status === "done" && watching.delete(job.id)) place(job.slug);
+		}
+		list.replaceChildren(...jobs.filter((j) => watching.has(j.id) || (j.status === "failed" && j.seen)).map((j) => {
+			const li = document.createElement("li");
+			li.textContent = `${j.status === "failed" ? "✕ failed" : j.status + "…"} ${j.url}${j.error ? " · " + j.error : ""}`;
+			li.title = li.textContent;
+			li.className = j.status;
+			return li;
+		}));
+		for (const j of jobs) if (j.status === "failed" && watching.delete(j.id)) {
+			const li = document.createElement("li");
+			li.textContent = li.title = `✕ failed ${j.url} · ${j.error}`;
+			li.className = "failed";
+			li.onclick = () => li.remove();
+			list.append(li);
+		}
+		polling = watching.size > 0;
+		if (polling) setTimeout(poll, 2000);
+	};
+
+	form.onsubmit = async (e) => {
+		e.preventDefault();
+		const res = await fetch("/api/save", { method: "POST", body: new FormData(form) });
+		if (!res.ok) {
+			alert(await res.text());
+			return;
+		}
+		watching.add((await res.json()).id);
+		form.reset();
+		document.activeElement.blur();
+		if (!polling) poll();
+	};
+	poll();
+}
+
+// Saved to the server shortly after every change, and right away when the tab is hidden or closed.
+function persist() {
+	const saved = document.getElementById("saved");
+	let timer, pending, last;
+	const flush = (keepalive) => {
+		clearTimeout(timer);
+		if (!pending || pending === last) return;
+		const body = pending;
+		saved.textContent = "Saving…";
+		fetch("/board", { method: "PUT", body, keepalive: keepalive && body.length < 60000 })
+			.then((r) => {
+				if (!r.ok) throw new Error(r.statusText);
+				last = body;
+				saved.textContent = pending === body ? "" : saved.textContent;
+			})
+			.catch(() => { saved.textContent = "⚠ Board not saved, retrying on the next change"; });
+	};
+	addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush(true));
+	addEventListener("pagehide", () => flush(true));
+	return (elements, appState, files) => {
+		const used = new Set(elements.filter((e) => !e.isDeleted && e.fileId).map((e) => e.fileId));
+		pending = JSON.stringify({
+			// Deleted elements are kept so a site removed from the canvas stays removed.
+			elements,
+			appState: {
+				scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom,
+				theme: appState.theme, viewBackgroundColor: appState.viewBackgroundColor, gridSize: appState.gridSize,
+			},
+			files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))),
+		});
+		if (pending === last) return;
+		clearTimeout(timer);
+		timer = setTimeout(flush, 500);
+	};
+}
+
+async function main() {
+	const [board, sites] = await Promise.all([
+		fetch("/board").then((r) => r.json()),
+		fetch("/api/sites").then((r) => r.json()),
+	]);
+
+	// Boards from the screenshot era: drop their site cards so they come back as live embeds.
+	if (board.elements.some((e) => e.type === "image" && e.customData?.slug)) {
+		board.elements = board.elements.filter((e) => !e.customData?.slug);
+	}
+	// Deleted elements are kept in the board, so a site removed from the canvas stays removed.
+	const known = new Set(board.elements.map((e) => e.customData?.slug).filter(Boolean));
+	const startY = Math.max(0, ...board.elements.filter((e) => !e.isDeleted).map((e) => e.y + e.height + 200));
+	const fresh = sites.filter((s) => !known.has(s.slug)).map((s, i) => ({
+		...s, x: (i % COLS) * GAP_X, y: startY + Math.floor(i / COLS) * GAP_Y,
+	}));
+	const onChange = persist();
+
+	ReactDOM.createRoot(document.getElementById("app")).render(h(Excalidraw, {
+		initialData: {
+			elements: [...board.elements, ...cards(fresh)],
+			appState: board.appState ?? {},
+			files: board.files ?? {},
+		},
+		excalidrawAPI: (api) => {
+			search(api);
+			addSites(api);
+			if (!board.appState) setTimeout(() => api.scrollToContent(undefined, { fitToContent: true }), 100);
+		},
+		onChange,
+		validateEmbeddable: true,
+		// Excalidraw sandboxes unknown hosts without allow-same-origin, which blocks SRI stylesheets,
+		// storage and the replay worker. Sites already run on their own <slug>.localhost origin.
+		// Excalidraw keeps off-screen embeds mounted (display: none), so a live iframe per
+		// site would load every site at once. Only cards on screen while zoomed in go live.
+		renderEmbeddable: (el, appState) => live(el, appState)
+			? h("iframe", { src: el.link, style: { width: `${100 / SCALE}%`, height: `${100 / SCALE}%`, border: 0, transform: `scale(${SCALE})`, transformOrigin: "0 0" } })
+			: h("img", {
+				src: `/sites/${el.customData?.slug}/thumb.webp`, loading: "lazy",
+				onError: (e) => {
+					const img = e.currentTarget;
+					if (img.dataset.fallback) return;
+					img.dataset.fallback = "1";
+					img.src = `/sites/${el.customData?.slug}/screenshot.png`;
+				},
+				style: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" },
+			}),
+		renderTopRightUI: () => h("a", { href: "/compare", className: "compare-link" }, "Compare"),
+	}));
+}
+
+main();
+</script>
+</body>
+</html>
