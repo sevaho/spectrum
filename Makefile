@@ -4,7 +4,7 @@
 
 ##---------- Variables --------------------------------------------------------
 KO_DOCKER_REPO = ko.local/spectrum
-PUBLISH_REPO = sevaho/spectrum
+PUBLISH_REPO = cr.asic.li/applications/spectrum
 
 ##---------- Build targets ----------------------------------------------------
 
@@ -34,7 +34,7 @@ gc: ## Remove stored files no site uses any more
 image: ## Build the container image with ko
 	KO_DOCKER_REPO=$(KO_DOCKER_REPO) ko build --bare --tags latest .
 
-publish: ## Build and push the image to Docker Hub, tagged with the latest git tag and latest
+publish: ## Build and push the image to cr.asic.li, tagged with the latest git tag and latest
 	KO_DOCKER_REPO=$(PUBLISH_REPO) ko build --bare --tags $$(git describe --tags --abbrev=0),latest .
 
 serve: ## Run the container image locally
